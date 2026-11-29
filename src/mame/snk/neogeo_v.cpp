@@ -9,6 +9,7 @@
 
 #include "emu.h"
 #include "livingarcade_scanline_command.h"
+#include "livingarcade_neogeo_state.h"
 #include "neogeo.h"
 #include "video/resnet.h"
 
@@ -159,6 +160,16 @@ uint32_t neogeo_base_state::screen_update(screen_device &screen, bitmap_rgb32 &b
 {
 	// Native MAME fills the whole clip, but draws only its first row.
 	// Preserve that behavior; subsequent rows have background-only LIN1 records.
+	// Capture both raw palette banks and the exact selected adjusted pen table
+	// before the native draw. The latter is a separate observation, not a
+	// substitute for validating the resistor lookup conversion.
+	if (livingarcade_neogeo_state::enabled() && livingarcade_scanline_command::capture_frame(screen.frame_number()))
+	{
+		const u32 regs[] = {u32(m_palette_bank), u32(m_screen_shadow), u32(*m_bg_pen)};
+		livingarcade_neogeo_state::palette_state(screen.frame_number(), cliprect.min_y, m_paletteram.data(), regs, 3);
+		livingarcade_neogeo_state::resolved_pens(screen.frame_number(), cliprect.min_y,
+			m_palette->pens() + m_palette_bank + (m_screen_shadow ? 0x2000 : 0));
+	}
 	const u32 background = *m_bg_pen;
 	rectangle first_row = cliprect;
 	if (first_row.max_y > first_row.min_y)
