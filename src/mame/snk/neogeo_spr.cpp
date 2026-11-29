@@ -5,6 +5,7 @@
 
 #include "emu.h"
 #include "livingarcade_scanline_command.h"
+#include "livingarcade_neogeo_state.h"
 #include "neogeo_spr.h"
 #include "screen.h"
 
@@ -319,6 +320,16 @@ void neosprite_base_device::draw_sprites(bitmap_rgb32 &bitmap, int scanline)
 	u32 capture_chain_head = 0xffffffffU;
 	u16 *sprite_list;
 
+	// Observe the actual draw source, including internal alternating lists.
+	// Restrict this first format to the standard unbuffered 4bpp path.
+	if (livingarcade_neogeo_state::enabled() && livingarcade_scanline_command::capture_frame(screen().frame_number()) && m_bppshift == 4 && m_videoram_drawsource == m_videoram.get())
+	{
+		const u32 regs[] = {u32(m_auto_animation_speed), u32(m_auto_animation_disabled),
+			u32(m_auto_animation_counter), u32(m_auto_animation_frame_counter),
+			u32(m_fixed_layer_source), u32(m_fixed_layer_bank_type), m_sprite_gfx_address_mask,
+			u32(BIT(scanline, 0) ? 0x8680 : 0x8600)};
+		livingarcade_neogeo_state::sprite_state(screen().frame_number(), scanline, m_videoram_drawsource, regs, 8);
+	}
 	/* select the active list */
 	if (BIT(scanline, 0))
 		sprite_list = &m_videoram_drawsource[0x8680];
