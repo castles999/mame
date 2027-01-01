@@ -48,6 +48,7 @@ bgfx_chain::bgfx_chain(
 	, m_current_time(0)
 	, m_screen_index(screen_index)
 	, m_has_converter(false)
+	, m_has_adjuster(false)
 {
 	for (bgfx_target* target : m_target_list)
 	{
@@ -87,7 +88,7 @@ void bgfx_chain::repopulate_targets()
 	}
 }
 
-void bgfx_chain::process(chain_manager::screen_prim &prim, int view, int screen, texture_manager& textures, osd_window& window)
+void bgfx_chain::process(chain_manager::screen_prim &prim, int view, int screen, texture_manager& textures, osd_window& window, chain_manager::native_candidate *candidate)
 {
 	screen_device_enumerator screen_iterator(window.machine().root_device());
 	screen_device* screen_device = screen_iterator.byindex(screen);
@@ -116,15 +117,57 @@ void bgfx_chain::process(chain_manager::screen_prim &prim, int view, int screen,
 		screen_offset_y = -screen_container.yoffset();
 	}
 
+	// Only the explicitly supplied diagnostic out-parameter observes the native
+	// converter prefix. Do not recognize user-authored passes by name.
+	unsigned mandatory=0;
+	bool prefix_ok=false;
+	if(candidate)
+	{
+		*candidate={};
+		const uint32_t source_format=(prim.m_flags & PRIMFLAG_TEXFORMAT_MASK)>>PRIMFLAG_TEXFORMAT_SHIFT;
+		auto format=source_format==TEXFORMAT_RGB32 ? native_raster_export::raster_format::rgb32 :
+			source_format==TEXFORMAT_PALETTE16 ? native_raster_export::raster_format::indexed16 :
+			native_raster_export::raster_format::unsupported;
+		const bool tint=prim.m_prim->color.a!=1.0f || prim.m_prim->color.r!=1.0f ||
+			prim.m_prim->color.g!=1.0f || prim.m_prim->color.b!=1.0f;
+		const auto plan=native_raster_export::plan_source(format,1,uint32_t(prim.m_tex_width),uint32_t(prim.m_tex_height),
+			prim.m_prim->texture.palette!=nullptr,tint,false);
+		mandatory=plan.passes;
+		prefix_ok=plan.valid && mandatory && m_entries.size()>=mandatory &&
+			(format!=native_raster_export::raster_format::indexed16 || prim.m_palette_length>0);
+		for(size_t i=0; prefix_ok && i<m_entries.size(); ++i)
+		{
+			const auto *entry=m_entries[i];
+			if(i<mandatory)
+				prefix_ok=native_raster_export::expected_stage(unsigned(i),mandatory,entry->native_stage()) &&
+					entry->native_format()==source_format && entry->writes_screen() && (!tint || i!=0 || entry->applies_tint());
+			else
+				prefix_ok=!entry->writes_screen() && entry->native_stage()==native_raster_export::raster_stage::none;
+		}
+	}
 	int current_view = view;
 	for (size_t i = 0; i < m_entries.size(); i++)
 	{
 		if (!m_entries[i]->skip())
 		{
-			m_entries[i]->submit(current_view, prim, textures, screen_count, screen_width, screen_height, screen_scale_x, screen_scale_y, screen_offset_x, screen_offset_y,
+			const bool submitted=m_entries[i]->submit(current_view, prim, textures, screen_count, screen_width, screen_height, screen_scale_x, screen_scale_y, screen_offset_x, screen_offset_y,
 				rotation_type, swap_xy, screen);
+			if(prefix_ok && i<mandatory)
+			{
+				prefix_ok=submitted;
+				if(prefix_ok && i+1==mandatory)
+				{
+					// page_flip has already occurred. texture() is the submitted output page.
+					auto *target=m_targets.target(screen,"screen");
+					if(target && native_raster_export::canonical_target(uint32_t(prim.m_tex_width),uint32_t(prim.m_tex_height),
+						target->width(),target->height(),target->format()==bgfx::TextureFormat::BGRA8,
+						target->style()==TARGET_STYLE_GUEST,target->scale()==1,bgfx::isValid(target->texture())))
+						*candidate={target->texture(),uint32_t(current_view)};
+				}
+			}
 			current_view++;
 		}
+		else if(i<mandatory) prefix_ok=false;
 	}
 
 	m_current_time = bx::getHPCounter();
@@ -155,7 +198,7 @@ uint32_t bgfx_chain::applicable_passes()
 	return applicable_passes;
 }
 
-void bgfx_chain::insert_effect(uint32_t index, bgfx_effect *effect, const bool apply_tint, std::string name, std::string source, chain_manager &chains)
+void bgfx_chain::insert_effect(uint32_t index, bgfx_effect *effect, const bool apply_tint, std::string name, std::string source, chain_manager &chains, native_raster_export::raster_stage native_stage, uint32_t native_format)
 {
 	auto *clear = new clear_state(BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL, 0, 1.0f, 0);
 	std::vector<bgfx_suppressor*> suppressors;
@@ -179,7 +222,9 @@ void bgfx_chain::insert_effect(uint32_t index, bgfx_effect *effect, const bool a
 	uniforms.push_back(new bgfx_value_uniform(new bgfx_uniform("u_inv_tex_bounds0", bgfx::UniformType::Vec4), values, 4));
 	uniforms.push_back(new bgfx_value_uniform(new bgfx_uniform("u_inv_tex_bounds1", bgfx::UniformType::Vec4), values, 4));
 
-	m_entries.insert(m_entries.begin() + index, new bgfx_chain_entry(name, effect, clear, suppressors, inputs, uniforms, m_targets, "screen", apply_tint));
+	auto *entry=new bgfx_chain_entry(name, effect, clear, suppressors, inputs, uniforms, m_targets, "screen", apply_tint);
+	entry->set_native_stage(native_stage,native_format);
+	m_entries.insert(m_entries.begin() + index, entry);
 
 	const uint32_t screen_width = chains.targets().width(TARGET_STYLE_GUEST, m_screen_index);
 	const uint32_t screen_height = chains.targets().height(TARGET_STYLE_GUEST, m_screen_index);

@@ -28,6 +28,27 @@ constexpr bool eligible(source_info const &s)
 		&& s.rowpixels==s.width && !s.margin && s.bgra && !s.needs_conversion
 		&& !s.needs_adjust && !s.tinted && s.unit_factors;
 }
+// The upload may be packed/padded for conversion. It is never exported raw
+// for RGB32 or indexed sources. Their canonical target must be exactly native.
+enum class raster_format { unsupported, argb32, rgb32, indexed16 };
+enum class raster_stage { none, convert, adjust };
+struct raster_plan { bool valid=false; unsigned passes=0; };
+constexpr raster_plan plan_source(raster_format format,unsigned screens,unsigned w,unsigned h,
+	bool palette,bool tint,bool direct_eligible)
+{
+	if(screens!=1 || !w || !h || w>1024 || h>1024) return {};
+	switch(format) {
+	case raster_format::argb32: return !palette && !tint && direct_eligible ? raster_plan{true,0} : raster_plan{};
+	case raster_format::rgb32: return {true,palette?2u:1u};
+	case raster_format::indexed16: return palette ? raster_plan{true,1} : raster_plan{};
+	default: return {};
+	}
+}
+constexpr bool canonical_target(unsigned w,unsigned h,unsigned tw,unsigned th,
+	bool bgra,bool guest,bool unit_scale,bool valid_handle)
+{ return w && h && w==tw && h==th && bgra && guest && unit_scale && valid_handle; }
+constexpr bool expected_stage(unsigned pass,unsigned count,raster_stage stage)
+{ return (count==1 || count==2) && pass<count && stage==(pass==0?raster_stage::convert:raster_stage::adjust); }
 // Production stamps are unsigned 100 ns ticks, not the R36 synthetic seq*166667.
 // Busy never advances this gate. After device/geometry change retire the epoch.
 class epoch

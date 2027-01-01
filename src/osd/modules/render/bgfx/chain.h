@@ -30,7 +30,7 @@ public:
 	bgfx_chain(std::string &&name, std::string &&author, bool transform, target_manager& targets, std::vector<bgfx_slider*> &&sliders, std::vector<bgfx_parameter*> &&params, std::vector<bgfx_chain_entry*> &&entries, std::vector<bgfx_target*> &&target_list, uint32_t screen_index);
 	~bgfx_chain();
 
-	void process(chain_manager::screen_prim &prim, int view, int screen, texture_manager& textures, osd_window &window);
+	void process(chain_manager::screen_prim &prim, int view, int screen, texture_manager& textures, osd_window &window, chain_manager::native_candidate *candidate=nullptr);
 	void repopulate_targets();
 
 	// Getters
@@ -45,7 +45,7 @@ public:
 	// Setters
 	void set_has_converter(bool has_converter) { m_has_converter = has_converter; }
 	void set_has_adjuster(bool has_adjuster) { m_has_adjuster = has_adjuster; }
-	void insert_effect(uint32_t index, bgfx_effect *effect, const bool apply_tint, std::string name, std::string source, chain_manager &chains);
+	void insert_effect(uint32_t index, bgfx_effect *effect, const bool apply_tint, std::string name, std::string source, chain_manager &chains, native_raster_export::raster_stage native_stage, uint32_t native_format);
 
 private:
 	std::string                         m_name;

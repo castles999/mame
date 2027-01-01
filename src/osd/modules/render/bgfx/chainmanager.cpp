@@ -388,7 +388,7 @@ bgfx_chain* chain_manager::screen_chain(uint32_t screen)
 	}
 }
 
-void chain_manager::process_screen_quad(uint32_t view, uint32_t screen, screen_prim &prim, osd_window& window)
+void chain_manager::process_screen_quad(uint32_t view, uint32_t screen, screen_prim &prim, osd_window& window, native_candidate *candidate)
 {
 	const bool any_targets_rebuilt = m_targets.update_target_sizes(screen, prim.m_tex_width, prim.m_tex_height, TARGET_STYLE_GUEST, m_user_prescale, m_max_prescale_size);
 	if (any_targets_rebuilt)
@@ -403,7 +403,7 @@ void chain_manager::process_screen_quad(uint32_t view, uint32_t screen, screen_p
 	}
 
 	bgfx_chain* chain = screen_chain(screen);
-	chain->process(prim, view, screen, m_textures, window);
+	chain->process(prim, view, screen, m_textures, window, candidate);
 	view += chain->applicable_passes();
 }
 
@@ -633,12 +633,12 @@ uint32_t chain_manager::update_screen_textures(uint32_t view, render_primitive *
 		if (chain && needs_adjust && !chain->has_adjuster())
 		{
 			const bool apply_tint = !needs_conversion && has_tint;
-			chain->insert_effect(chain->has_converter() ? 1 : 0, m_adjuster, apply_tint, "XXadjust", needs_conversion ? "screen" : "source", *this);
+			chain->insert_effect(chain->has_converter() ? 1 : 0, m_adjuster, apply_tint, "XXadjust", needs_conversion ? "screen" : "source", *this, native_raster_export::raster_stage::adjust, src_format);
 			chain->set_has_adjuster(true);
 		}
 		if (chain && needs_conversion && !chain->has_converter())
 		{
-			chain->insert_effect(0, m_converters[src_format], has_tint, "XXconvert", "source", *this);
+			chain->insert_effect(0, m_converters[src_format], has_tint, "XXconvert", "source", *this, native_raster_export::raster_stage::convert, src_format);
 			chain->set_has_converter(true);
 		}
 	}
@@ -672,8 +672,10 @@ bgfx::TextureHandle chain_manager::native_export_source() const
 	return tex->texture();
 }
 
-uint32_t chain_manager::process_screen_chains(uint32_t view, osd_window& window)
+uint32_t chain_manager::process_screen_chains(uint32_t view, osd_window& window, native_candidate *candidate)
 {
+	if(candidate) *candidate={};
+	if(m_window_index!=0 || m_screen_prims.size()!=1) candidate=nullptr;
 	// Process each screen as necessary
 	uint32_t used_views = 0;
 	uint32_t screen_index = 0;
@@ -704,7 +706,7 @@ uint32_t chain_manager::process_screen_chains(uint32_t view, osd_window& window)
 			}
 		}
 
-		process_screen_quad(view + used_views, screen_index, prim, window);
+		process_screen_quad(view + used_views, screen_index, prim, window, candidate);
 		used_views += screen_chain(screen_index)->applicable_passes();
 
 		screen_index++;

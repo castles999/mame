@@ -62,14 +62,14 @@ bgfx_chain_entry::~bgfx_chain_entry()
 	}
 }
 
-void bgfx_chain_entry::submit(int view, chain_manager::screen_prim &prim, texture_manager& textures, uint16_t screen_count, uint16_t screen_width, uint16_t screen_height,
+bool bgfx_chain_entry::submit(int view, chain_manager::screen_prim &prim, texture_manager& textures, uint16_t screen_count, uint16_t screen_width, uint16_t screen_height,
 	float screen_scale_x, float screen_scale_y, float screen_offset_x, float screen_offset_y, uint32_t rotation_type, bool swap_xy, int32_t screen)
 {
 	uint16_t view_width = screen_width;
 	uint16_t view_height = screen_height;
 	if (!setup_view(textures, view, screen_width, screen_height, screen, view_width, view_height))
 	{
-		return;
+		return false;
 	}
 
 	for (bgfx_input_pair* input : m_inputs)
@@ -88,7 +88,7 @@ void bgfx_chain_entry::submit(int view, chain_manager::screen_prim &prim, textur
 	}
 
 	bgfx::TransientVertexBuffer buffer;
-	put_screen_buffer(view_width, view_height, tint, &buffer);
+	if (!put_screen_buffer(view_width, view_height, tint, &buffer)) return false;
 	bgfx::setVertexBuffer(0, &buffer);
 
 	setup_auto_uniforms(prim, textures, screen_count, view_width, view_height, screen_width, screen_height, screen_scale_x, screen_scale_y, screen_offset_x, screen_offset_y,
@@ -108,6 +108,7 @@ void bgfx_chain_entry::submit(int view, chain_manager::screen_prim &prim, textur
 	{
 		m_targets.target(screen, m_output)->page_flip();
 	}
+	return true;
 }
 
 void bgfx_chain_entry::setup_auto_uniforms(chain_manager::screen_prim &prim, texture_manager& textures, uint16_t screen_count, uint16_t view_width, uint16_t view_height,
@@ -316,7 +317,7 @@ bool bgfx_chain_entry::setup_view(texture_manager &textures, int view, uint16_t 
 	return true;
 }
 
-void bgfx_chain_entry::put_screen_buffer(uint16_t screen_width, uint16_t screen_height, uint32_t screen_tint, bgfx::TransientVertexBuffer* buffer) const
+bool bgfx_chain_entry::put_screen_buffer(uint16_t screen_width, uint16_t screen_height, uint32_t screen_tint, bgfx::TransientVertexBuffer* buffer) const
 {
 	if (6 == bgfx::getAvailTransientVertexBuffer(6, ScreenVertex::ms_decl))
 	{
@@ -324,7 +325,7 @@ void bgfx_chain_entry::put_screen_buffer(uint16_t screen_width, uint16_t screen_
 	}
 	else
 	{
-		return;
+		return false;
 	}
 
 	auto* vertex = reinterpret_cast<ScreenVertex*>(buffer->data);
@@ -382,6 +383,7 @@ void bgfx_chain_entry::put_screen_buffer(uint16_t screen_width, uint16_t screen_
 	vertex[5].m_rgba = screen_tint;
 	vertex[5].m_u = u[0];
 	vertex[5].m_v = v[0];
+	return true;
 }
 
 bool bgfx_chain_entry::skip()

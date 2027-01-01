@@ -32,4 +32,27 @@ static_assert(test_epoch());
 constexpr auto p=make(kind::hello,7,9,(word(320)<<32)|224,123,456);
 static_assert(p.magic==magic && p.version==1 && p.kind==1 && p.sequence==9 && p.value==456);
 static_assert(is(p,kind::hello,7) && !is(p,kind::hello,8) && !is(p,kind::ack,7));
+constexpr bool test_plan()
+{
+	auto a=plan_source(raster_format::argb32,1,320,224,false,false,true);
+	auto r=plan_source(raster_format::rgb32,1,320,224,false,false,false);
+	auto ra=plan_source(raster_format::rgb32,1,320,224,true,true,false);
+	auto i=plan_source(raster_format::indexed16,1,256,224,true,false,false);
+	return a.valid && a.passes==0 && r.valid && r.passes==1 && ra.valid && ra.passes==2 &&
+		i.valid && i.passes==1 && !plan_source(raster_format::indexed16,1,256,224,false,false,false).valid &&
+		!plan_source(raster_format::unsupported,1,320,224,false,false,true).valid &&
+		!plan_source(raster_format::rgb32,2,320,224,false,false,false).valid &&
+		!plan_source(raster_format::rgb32,1,1025,224,false,false,false).valid &&
+		!plan_source(raster_format::argb32,1,320,224,false,true,true).valid &&
+		!plan_source(raster_format::argb32,1,320,224,false,false,false).valid;
+}
+static_assert(test_plan());
+static_assert(expected_stage(0,1,raster_stage::convert) && expected_stage(1,2,raster_stage::adjust));
+static_assert(!expected_stage(1,1,raster_stage::adjust) && !expected_stage(0,2,raster_stage::adjust));
+static_assert(canonical_target(320,224,320,224,true,true,true,true));
+static_assert(!canonical_target(320,224,640,448,true,true,true,true));
+static_assert(!canonical_target(320,224,320,224,false,true,true,true));
+static_assert(!canonical_target(320,224,320,224,true,false,true,true));
+static_assert(!canonical_target(320,224,320,224,true,true,false,true));
+static_assert(!canonical_target(320,224,320,224,true,true,true,false));
 int main() {}

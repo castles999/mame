@@ -62,3 +62,43 @@ command + IPC with stock unchanged tests. Real MAME raster bridge acceptance
 must include post-conversion palette and RGB32 sources. This is a fork-local
 draft for review, BSD-3-Clause like adjacent MAME OSD code; upstream submission
 requires complete integration, license review, and MAME maintainers' feedback.
+
+## Follow-up: canonical RGB32 and indexed16 candidates
+
+The first accessor intentionally refuses packed and indexed uploads. MAME's
+screen.cpp selects TEXFORMAT_RGB32 for bitmap_rgb32 updates (Metal Slug) and
+TEXFORMAT_PALETTE16 for bitmap_ind16 updates (for example Pac-Man's
+screen_update_pacman, pacman_v.cpp blob 00639d08555f0401fa99cecef4efa3604deffa72).
+These are source inspection witnesses, not executed game captures.
+
+The optional native_candidate out-parameter of process_screen_chains now
+observes the mandatory converter/adjuster prefix for a single window-zero
+screen. Only dynamically inserted converter/adjuster entries tagged with exact
+source format qualify; arbitrary JSON names do not. RGB32 requires converter
+and, if palette adjustment is required, adjuster; indexed16 requires a live
+palette and converter. A currently tinted source must have tint enabled on
+the converter. ARGB32 uses the prior direct candidate only if unadjusted.
+Unsupported formats, skipped/failed prefix, non-native guest target geometry,
+unexpected passes or later writes to screen all produce no converted candidate.
+
+chain::insert_effect uses a BGRA8 guest-sized, double-buffered screen target;
+chain_entry::submit queues the draw, then page_flip. At that moment texture()
+identifies the newly queued output page, not the previous page. The candidate
+contains that handle and the view ID after which a future render-thread
+export command must run. It proves queued API submission only, not GPU
+completion, and cannot be used after resource destruction/resize. The actual
+copy command, explicit bounded IPC, renderer lifetime integration and
+native GPU equivalence remain pending. No opt-in caller is wired yet. No
+existing MAME chain or texture is replaced. Allocation exhaustion now refuses
+submission rather than accessing undefined transient vertex data; adjuster
+state is explicitly initialized. Otherwise normal chain behavior unchanged.
+
+Portable C++17 compile-time tests now cover RGB32, adjusted RGB32, indexed16,
+ARGB32, invalid palette/format/size/multiscreen, prefix stage ordering and
+wrong-size/format/style target rejection; GCC -fsyntax-only with
+-Wall -Wextra -Werror -pedantic passed. Next native verification should use
+Metal Slug RGB32 and Pac-Man indexed16, comparing post-converter canonical
+image to the independent stock raster witness at source dimensions; check
+palette changes, padded uploads and exact pixel alpha, frame-page freshness,
+prescale refusal, and default unmodified behavior. This does not claim either
+game is already runtime-exportable.
