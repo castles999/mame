@@ -129,7 +129,7 @@ PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
 PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
 PIPE_REJECT_REMOTE_CLIENTS, max instances 1, in/out buffers at least 4096,
 inheritable server handle via SECURITY_ATTRIBUTES. Parent opens its exact
-client endpoint with GENERIC_READ (noninheritable), and calls ConnectNamedPipe;
+client endpoint with GENERIC_READ | FILE_WRITE_ATTRIBUTES (noninheritable; this permits SetNamedPipeHandleState but not outbound command writes), and calls ConnectNamedPipe;
 ERROR_PIPE_CONNECTED is success if client already connected. Set client's
 read mode PIPE_READMODE_MESSAGE. No inbound messages or command protocol.
 Duplex server access is needed for mode queries; child only writes.
@@ -194,3 +194,96 @@ separate reference, no source rescale or extra input copy, and measure producer
 copy timing, (4) attended input/audio, readiness and physical presentation.
 No claim that the modified Windows executable has compiled or run; no native
 dispatch or CAP branch changes.
+
+### Compile and qualification staging (review-only)
+
+Version-2 Ack invariant: copies + busy == sequence per epoch. Every attempt
+increments sequence, successful publication increments copies, mutex timeout
+increments busy; invalid/lost/error closes without Ack. A missing or duplicate
+host stamp is skipped before the sequence advances. Hello increments generation
+exactly once on geometry/device change, resets all counters; consumer discards
+old epoch. The producer's last failed write can follow a GPU copy that was not
+Acked; report only acknowledged copy count.
+
+Phase A, **small native helper**: stage exact four files native_raster_protocol.h,
+native_raster_d3d11.h, native_raster_ipc.h, native_raster_ipc_smoke.cpp
+from this reviewed draft (plus protocol_smoke.cpp for portable gate). Build
+with installed MSVC from existing AiWorker IdealCRT route, isolated source
+and result directory, no MAME compile/dependency install. CMake target is
+a standalone executable: C++17, /W4 /permissive- /EHsc, WIN32_LEAN_AND_MEAN,
+NOMINMAX, link d3d11 dxgi advapi32 ole32; use Visual Studio 17 2022 x64,
+SDK 10.0.26100.0, toolset 14.44.35207, Release, /nodeReuse:false.
+Run protocol compile/executable smoke, then IPC --optout and --hardware
+as fresh processes, private generated pixels only. Same-process two-device
+hardware helper test, not actual cross-process MAME. It exercises restrictive
+private message pipe, nowait full-pipe failure with no reader, key 0/1,
+one Ack per native copy, busy no-reader holds, exact BGRA comparisons, resize
+generation+1, disconnected peer closure. Expected fixed terminal lines:
+MAME_NATIVE_RASTER_OPTOUT passed=1
+MAME_NATIVE_RASTER_HELPER hardware=1 compared=64 acked_producer_copies=3 busy=8 resize=1 disconnected=1 nowait_full=1 optout=separate
+Time gates: configure 90s, build 180s, optout 10s, hardware 30s and qualified
+shared supervisor lease/clean tree after every step. No native job from this
+document; use exact independent reviewed route, sanitized child environment.
+Helper compile failures should be fixed before proceeding to BGFX.
+
+Phase B, **focused actual MAME/BGFX compile**: Kings #444 / #445 and
+https://github.com/castles999/Kings/issues/444#issuecomment-7730908603
+prove the older CAP60 incremental lane used an authenticated 1,480-object
+cache and UCRT64 GCC/make; sound-only build+archive+link 20.547 s. Its
+MAME base fc155ce284857fa03dd3715a04a0c3a4b385d2c7 and CAP overlay are NOT
+this fork's MAME 0.289 base f34f02505e32c1993c6a782b6814232cbfc74e36.
+Do not reuse/modify the CAP build tree, executable, claims or cache.
+Historical pins (reverify current):
+C:/msys64/ucrt64/bin/gcc.exe f96a3bdb1d3a3967b309d75c7413399391e857b5be4cb17162572ed66f6772a0
+C:/msys64/ucrt64/bin/g++.exe 798a6eb495b30cf771dc759b5508d269ecb0dddac739719e8b30fe0ac0744b69
+C:/msys64/usr/bin/make.exe 91b7e155590d59db22e5eb0a3ffeec6350149f70f9ed2c242d133e584eb72fee
+C:/msys64/usr/bin/bash.exe 41b09f0a9c1c68fd65253a7e8087b3775f0af245b729ade74ca4425d14392c2d
+Existing route uses MSYSTEM=UCRT64, MINGW_PREFIX=/ucrt64, strict PATH
+(C:/msys64/ucrt64/bin;C:/msys64/usr/bin;C:/Windows/System32;C:/Windows),
+scratch HOME/TEMP/TMP, bash --noprofile --norc -c fixed literal command.
+No network tool/dependency install or new tool permissions.
+
+First require read-only preflight: confirm exact non-CAP local Git objects
+or immutable archive for MAME base+reviewed bridge head (b4cecaf4), current
+source inventory, tool executable/dependency closure and hashes, measured free
+disk, absence of capture processes/unknown claims, exclusive shared lease.
+If exact local objects/source unavailable, hold rather than clone huge
+repository/download. Stage exact reviewed source archive in fresh isolated
+C:/AiWorker/workspaces/MAME-LivingArcade-native-<request>, no reparse points,
+verify Git blob closure and exact delta. Reuse a pre-generated object cache
+only if it belongs to this same independent workspace, baseline identity,
+SOURCES, tool hashes, generated headers and flags; no cross-CAP copy.
+Use at least historical 50,000,000,000 bytes free after staging plus verified
+estimated build growth and preserve required free headroom for other projects;
+hold if estimate unavailable or gate insufficient.
+
+Generate isolated build plan with fixed known source list
+SOURCES=src/mame/snk/neogeo.cpp,src/mame/pacman/pacman.cpp, independent
+BUILDDIR=build-lanative, SUBTARGET=lanative, IGNORE_GIT=1, -j4 (never >6).
+Pin exact MAME generation dependencies (Python, bundled GENie, make/gcc,
+headers, libraries) from generated receipt. Inspect native dry-run make
+plan before compile; actual generated output basename and command arguments
+must be verified from this exact revision, not assumed. For first native
+compile, target only exact generated objects for changed BGFX/API and renderer
+sources bgfx.cpp, renderer_d3d11.cpp, drawbgfx.cpp, chain.cpp,
+chainentry.cpp, chainmanager.cpp with required generated headers/compile
+defines. Use emitted object targets / fixed dry-run compilation flags,
+read-only dependency inventory; do not run arbitrary extracted shell.
+Fail if plan attempts full driver compile/link, unknown paths, external
+commands or references CAP workspaces. Focused build <=15min with step
+receipts and active_after=0. Existing generated project may support directed
+submake target; determine exact spelling from actual generation, not
+a speculative command. This is proposed, no exact current source cache or
+BGFX native compiler command has been verified yet.
+
+Phase C, **real two-driver isolated build**, only after A/B pass and the
+parent's independent version-2 consumer is ready: same exact workspace,
+bounded make -j4 approved plan above, one compile attempt <=2h, disk gate
+rechecked and periodic bounded status/lease. Preserve incremental objects
+and full source/build inventory for future iterations, no automatic retry/cold
+fallback, source/old executable immutable. Exact built executable fingerprint,
+tool/dependency closure, link confirmation and clean lease/receipt required.
+Run -listxml/-listsource for mslug and pacman in private sandbox to prove
+driver inclusion. Real gameplay in separate approved job/attended desktop;
+stock fallback and input/audio are independently tested. No CAP source or
+build changes; no launch/capture while compilation lane owns the worker.
