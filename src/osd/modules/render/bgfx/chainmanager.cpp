@@ -10,6 +10,7 @@
 //============================================================
 
 #include "chainmanager.h"
+#include "native_raster_protocol.h"
 
 #include <bx/readerwriter.h>
 #include <bx/file.h>
@@ -387,7 +388,7 @@ bgfx_chain* chain_manager::screen_chain(uint32_t screen)
 	}
 }
 
-void chain_manager::process_screen_quad(uint32_t view, uint32_t screen, screen_prim &prim, osd_window& window)
+void chain_manager::process_screen_quad(uint32_t view, uint32_t screen, screen_prim &prim, osd_window& window, native_candidate *candidate)
 {
 	const bool any_targets_rebuilt = m_targets.update_target_sizes(screen, prim.m_tex_width, prim.m_tex_height, TARGET_STYLE_GUEST, m_user_prescale, m_max_prescale_size);
 	if (any_targets_rebuilt)
@@ -402,7 +403,7 @@ void chain_manager::process_screen_quad(uint32_t view, uint32_t screen, screen_p
 	}
 
 	bgfx_chain* chain = screen_chain(screen);
-	chain->process(prim, view, screen, m_textures, window);
+	chain->process(prim, view, screen, m_textures, window, candidate);
 	view += chain->applicable_passes();
 }
 
@@ -632,12 +633,12 @@ uint32_t chain_manager::update_screen_textures(uint32_t view, render_primitive *
 		if (chain && needs_adjust && !chain->has_adjuster())
 		{
 			const bool apply_tint = !needs_conversion && has_tint;
-			chain->insert_effect(chain->has_converter() ? 1 : 0, m_adjuster, apply_tint, "XXadjust", needs_conversion ? "screen" : "source", *this);
+			chain->insert_effect(chain->has_converter() ? 1 : 0, m_adjuster, apply_tint, "XXadjust", needs_conversion ? "screen" : "source", *this, native_raster_export::raster_stage::adjust, src_format);
 			chain->set_has_adjuster(true);
 		}
 		if (chain && needs_conversion && !chain->has_converter())
 		{
-			chain->insert_effect(0, m_converters[src_format], has_tint, "XXconvert", "source", *this);
+			chain->insert_effect(0, m_converters[src_format], has_tint, "XXconvert", "source", *this, native_raster_export::raster_stage::convert, src_format);
 			chain->set_has_converter(true);
 		}
 	}
@@ -645,8 +646,36 @@ uint32_t chain_manager::update_screen_textures(uint32_t view, render_primitive *
 	return m_screen_prims.size();
 }
 
-uint32_t chain_manager::process_screen_chains(uint32_t view, osd_window& window)
+bgfx::TextureHandle chain_manager::native_export_source() const
 {
+	// Restrict the first diagnostic seam to a single unadjusted ARGB32
+	// screen (no conversion, tint, padded texture or additional windows).
+	// Converted RGB32/palette/YUV screens need a post-conversion tap.
+	if (m_window_index != 0 || m_screen_prims.size() != 1 || m_screen_textures.empty() || !m_screen_textures[0])
+		return BGFX_INVALID_HANDLE;
+	auto const &prim = m_screen_prims[0];
+	auto const *tex = m_screen_textures[0];
+	auto const *p = prim.m_prim;
+	if (!p || ((prim.m_flags & PRIMFLAG_TEXFORMAT_MASK) >> PRIMFLAG_TEXFORMAT_SHIFT) != TEXFORMAT_ARGB32)
+		return BGFX_INVALID_HANDLE;
+	if (prim.m_tex_width != tex->width() || prim.m_tex_height != tex->height() || prim.m_rowpixels != tex->rowpixels())
+		return BGFX_INVALID_HANDLE;
+	const bool tinted = p->color.a != 1.0f || p->color.r != 1.0f || p->color.g != 1.0f || p->color.b != 1.0f;
+	native_raster_export::source_info const info{
+		1, tex->width(), tex->height(), tex->rowpixels(), tex->width_margin(),
+		tex->format() == bgfx::TextureFormat::BGRA8,
+		false, p->texture.palette != nullptr, tinted,
+		tex->width_div_factor() == 1 && tex->width_mul_factor() == 1
+	};
+	if (!native_raster_export::eligible(info))
+		return BGFX_INVALID_HANDLE;
+	return tex->texture();
+}
+
+uint32_t chain_manager::process_screen_chains(uint32_t view, osd_window& window, native_candidate *candidate)
+{
+	if(candidate) *candidate={};
+	if(m_window_index!=0 || m_screen_prims.size()!=1) candidate=nullptr;
 	// Process each screen as necessary
 	uint32_t used_views = 0;
 	uint32_t screen_index = 0;
@@ -677,7 +706,7 @@ uint32_t chain_manager::process_screen_chains(uint32_t view, osd_window& window)
 			}
 		}
 
-		process_screen_quad(view + used_views, screen_index, prim, window);
+		process_screen_quad(view + used_views, screen_index, prim, window, candidate);
 		used_views += screen_chain(screen_index)->applicable_passes();
 
 		screen_index++;

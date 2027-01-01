@@ -369,6 +369,23 @@ namespace bgfx
 		g_platformDataChangedSinceReset = true;
 	}
 
+	bool requestNativeRasterExport(TextureHandle texture, uint16_t firstView, uint16_t afterView, NativeRasterCallback callback)
+	{
+		if (!s_ctx || !callback || !isValid(texture) ||
+			((firstView==UINT16_MAX)!=(afterView==UINT16_MAX)) ||
+			(afterView!=UINT16_MAX && (afterView>=BGFX_CONFIG_MAX_VIEWS || firstView>afterView || afterView-firstView>1)))
+			return false;
+		BGFX_CHECK_API_THREAD();
+		if (getRendererType()!=RendererType::Direct3D11 ||
+			!s_ctx->m_textureHandle.isValid(texture.idx) || s_ctx->m_submit->m_nativeRasterCallback)
+			return false;
+		s_ctx->m_submit->m_nativeRasterTexture=texture;
+		s_ctx->m_submit->m_nativeRasterView=afterView;
+		s_ctx->m_submit->m_nativeRasterFirstView=firstView;
+		s_ctx->m_submit->m_nativeRasterCallback=callback;
+		return true;
+	}
+
 	const InternalData* getInternalData()
 	{
 		return &g_internalData;

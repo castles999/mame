@@ -14,6 +14,13 @@
 
 namespace bgfx
 {
+	// Fork-local diagnostic: one native raster callback per API frame.
+	// D3D11 only. Callback runs on renderer thread after submitted views and
+	// before post-commands/destroy; null arguments on renderer shutdown.
+	// Callback must not block, retain BGFX resource pointer or change pipeline state.
+	using NativeRasterCallback = void (*)(void* device, void* context, void* resource);
+	bool requestNativeRasterExport(TextureHandle texture, uint16_t firstView, uint16_t afterView, NativeRasterCallback callback);
+
 	/// Render frame enum.
 	///
 	/// @attention C99's equivalent binding is `bgfx_render_frame_t`.

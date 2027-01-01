@@ -38,13 +38,18 @@ public:
 		std::vector<bgfx_entry_uniform*> uniforms, target_manager& targets, std::string output, bool apply_tint);
 	~bgfx_chain_entry();
 
-	void submit(int view, chain_manager::screen_prim &prim, texture_manager& textures, uint16_t screen_count, uint16_t screen_width, uint16_t screen_height,
+	bool submit(int view, chain_manager::screen_prim &prim, texture_manager& textures, uint16_t screen_count, uint16_t screen_width, uint16_t screen_height,
 		float screen_scale_x, float screen_scale_y, float screen_offset_x, float screen_offset_y, uint32_t rotation_type, bool swap_xy, int32_t screen);
 
 	// Getters
 	std::string name() const { return m_name; }
 	std::vector<bgfx_input_pair*>& inputs() { return m_inputs; }
 	bool skip();
+	native_raster_export::raster_stage native_stage() const { return m_native_stage; }
+	void set_native_stage(native_raster_export::raster_stage stage, uint32_t format) { m_native_stage=stage; m_native_format=format; }
+	uint32_t native_format() const { return m_native_format; }
+	bool applies_tint() const { return m_apply_tint; }
+	bool writes_screen() const { return m_output=="screen"; }
 
 private:
 	void setup_auto_uniforms(chain_manager::screen_prim &prim, texture_manager& textures, uint16_t screen_count, uint16_t view_width, uint16_t view_height,
@@ -65,7 +70,7 @@ private:
 
 	bool setup_view(texture_manager& textures, int view, uint16_t screen_width, uint16_t screen_height, int32_t screen,
 		uint16_t &out_view_width, uint16_t &out_view_height) const;
-	void put_screen_buffer(uint16_t screen_width, uint16_t screen_height, uint32_t screen_tint, bgfx::TransientVertexBuffer* buffer) const;
+	bool put_screen_buffer(uint16_t screen_width, uint16_t screen_height, uint32_t screen_tint, bgfx::TransientVertexBuffer* buffer) const;
 
 	std::string                         m_name;
 	bgfx_effect*                        m_effect;
@@ -76,6 +81,8 @@ private:
 	target_manager&                     m_targets;
 	std::string                         m_output;
 	bool                                m_apply_tint;
+	native_raster_export::raster_stage m_native_stage=native_raster_export::raster_stage::none;
+	uint32_t m_native_format=0;
 };
 
 #endif // __DRAWBGFX_CHAIN_ENTRY__

@@ -60,6 +60,9 @@ extern void *GetOSWindow(void *wincontroller);
 
 #include <bgfx/bgfx.h>
 #include <bgfx/platform.h>
+#if defined(_WIN32)
+#include "bgfx/native_raster_ipc.h"
+#endif
 
 #include "imgui/imgui.h"
 
@@ -1241,8 +1244,18 @@ int renderer_bgfx::draw(int update)
 		s_current_view = 0;
 	}
 
+	#if defined(_WIN32)
+	const bool native_export=window_index==0 && osd_common_t::window_list().size()==1 &&
+		bgfx::getRendererType()==bgfx::RendererType::Direct3D11 &&
+		native_raster_export::config().valid();
+	bgfx::TextureHandle direct_native=BGFX_INVALID_HANDLE;
+	chain_manager::native_candidate converted_native{};
+#endif
 	window().m_primlist->acquire_lock();
 	uint32_t num_screens = m_chains->update_screen_textures(s_current_view, window().m_primlist->first(), window());
+#if defined(_WIN32)
+	if(native_export) direct_native=m_chains->native_export_source();
+#endif
 	window().m_primlist->release_lock();
 
 	bool skip_frame = update_dimensions();
@@ -1267,7 +1280,18 @@ int renderer_bgfx::draw(int update)
 			m_config.reset();
 		}
 
-		uint32_t chain_view_count = m_chains->process_screen_chains(s_current_view, window());
+		uint32_t chain_view_count;
+#if defined(_WIN32)
+		if(native_export && !bgfx::isValid(direct_native))
+		{
+			// Candidate inspection uses current primitive metadata; preserve lock.
+			window().m_primlist->acquire_lock();
+			chain_view_count=m_chains->process_screen_chains(s_current_view,window(),&converted_native);
+			window().m_primlist->release_lock();
+		}
+		else
+#endif
+			chain_view_count=m_chains->process_screen_chains(s_current_view,window());
 		s_current_view += chain_view_count;
 	}
 
@@ -1339,6 +1363,16 @@ int renderer_bgfx::draw(int update)
 	// This dummy draw call is here to make sure that view 0 is cleared
 	// if no other draw calls are submitted to view 0.
 	//bgfx::touch(s_current_view > 0 ? s_current_view - 1 : 0);
+
+#if defined(_WIN32)
+	if(native_export)
+	{
+		if(bgfx::isValid(direct_native))
+			bgfx::requestNativeRasterExport(direct_native,UINT16_MAX,UINT16_MAX,native_raster_export::render_callback);
+		else if(bgfx::isValid(converted_native.texture) && converted_native.after_view<UINT16_MAX)
+			bgfx::requestNativeRasterExport(converted_native.texture,uint16_t(converted_native.first_view),uint16_t(converted_native.after_view),native_raster_export::render_callback);
+	}
+#endif
 
 	// Advance to next frame. Rendering thread will be kicked to
 	// process submitted rendering primitives.

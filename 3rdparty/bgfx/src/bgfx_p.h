@@ -2228,6 +2228,10 @@ namespace bgfx
 			m_capture = false;
 			m_numScreenShots = 0;
 			m_frameNum = frameNum;
+			m_nativeRasterCallback=nullptr;
+			m_nativeRasterTexture=BGFX_INVALID_HANDLE;
+			m_nativeRasterView=UINT16_MAX;
+			m_nativeRasterFirstView=UINT16_MAX;
 		}
 
 		void finish()
@@ -2359,6 +2363,11 @@ namespace bgfx
 
 		ScreenShot m_screenShot[BGFX_CONFIG_MAX_SCREENSHOTS];
 		uint8_t m_numScreenShots;
+
+		NativeRasterCallback m_nativeRasterCallback=nullptr;
+		TextureHandle m_nativeRasterTexture=BGFX_INVALID_HANDLE;
+		uint16_t m_nativeRasterView=UINT16_MAX;
+		uint16_t m_nativeRasterFirstView=UINT16_MAX;
 
 		CommandBuffer m_cmdPre;
 		CommandBuffer m_cmdPost;

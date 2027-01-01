@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "native_raster_protocol.h"
 #include "effectmanager.h"
 #include "targetmanager.h"
 #include "texturemanager.h"
@@ -64,7 +65,13 @@ public:
 	~chain_manager();
 
 	uint32_t update_screen_textures(uint32_t view, render_primitive *starting_prim, osd_window& window);
-	uint32_t process_screen_chains(uint32_t view, osd_window& window);
+	// Candidate only: call after update_screen_textures while primitive-list lock is held.
+	// No resource ownership or cross-thread native pointer is transferred here.
+	bgfx::TextureHandle native_export_source() const;
+	// Optional diagnostic candidate, only valid within this API-frame's submission
+	// lifetime; renderer must enqueue an ordered render-thread command, not access native pointers here.
+	struct native_candidate { bgfx::TextureHandle texture=BGFX_INVALID_HANDLE; uint32_t first_view=0,after_view=0; };
+	uint32_t process_screen_chains(uint32_t view, osd_window& window, native_candidate *candidate=nullptr);
 
 	// Getters
 	running_machine& machine() const { return m_machine; }
@@ -127,7 +134,7 @@ private:
 	bool needs_sliders();
 
 	uint32_t count_screens(render_primitive* prim);
-	void process_screen_quad(uint32_t view, uint32_t screen, screen_prim &prim, osd_window& window);
+	void process_screen_quad(uint32_t view, uint32_t screen, screen_prim &prim, osd_window& window, native_candidate *candidate);
 
 	running_machine&            m_machine;
 	const osd_options&          m_options;
