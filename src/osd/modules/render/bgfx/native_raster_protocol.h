@@ -1,0 +1,53 @@
+// license:BSD-3-Clause
+#ifndef MAME_RENDER_BGFX_NATIVE_RASTER_PROTOCOL_H
+#define MAME_RENDER_BGFX_NATIVE_RASTER_PROTOCOL_H
+#pragma once
+
+#include <cstdint>
+#include <limits>
+
+namespace native_raster_export {
+using word = std::uint64_t;
+enum class kind : word { hello=1, publish=2, ack=3, busy=4, stop=5, hold_exit=6 };
+constexpr word magic=0x4c41435254495043ull, version=1;
+// R36 compatible 8 little-endian uint64 fields. No pointers in wire layout.
+struct packet { word magic,version,kind,generation,sequence,timestamp,status,value; };
+static_assert(sizeof(packet)==64);
+constexpr packet make(kind k,word generation,word sequence=0,word stamp=0,word status=0,word value=0)
+{ return {magic,version,word(k),generation,sequence,stamp,status,value}; }
+constexpr bool is(packet const &p,kind k,word generation)
+{ return generation && p.magic==magic && p.version==version && p.kind==word(k) && p.generation==generation; }
+
+struct source_info {
+	unsigned screens,width,height,rowpixels,margin;
+	bool bgra,needs_conversion,needs_adjust,tinted,unit_factors;
+};
+constexpr bool eligible(source_info const &s)
+{
+	return s.screens==1 && s.width>0 && s.height>0 && s.width<=1024 && s.height<=1024
+		&& s.rowpixels==s.width && !s.margin && s.bgra && !s.needs_conversion
+		&& !s.needs_adjust && !s.tinted && s.unit_factors;
+}
+// Production stamps are unsigned 100 ns ticks, not the R36 synthetic seq*166667.
+// Busy never advances this gate. After device/geometry change retire the epoch.
+class epoch
+{
+public:
+	explicit constexpr epoch(word generation) : m_generation(generation) {}
+	constexpr bool accepts(word generation,word sequence,word timestamp) const
+	{
+		return m_generation && generation==m_generation && sequence>m_sequence &&
+			timestamp<=word(std::numeric_limits<std::int64_t>::max()) &&
+			(!m_sequence || timestamp>m_timestamp);
+	}
+	constexpr bool commit(word generation,word sequence,word timestamp)
+	{
+		if (!accepts(generation,sequence,timestamp)) return false;
+		m_sequence=sequence; m_timestamp=timestamp; return true;
+	}
+	constexpr word generation() const { return m_generation; }
+private:
+	word m_generation,m_sequence=0,m_timestamp=0;
+};
+} // namespace native_raster_export
+#endif

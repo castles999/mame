@@ -64,6 +64,9 @@ public:
 	~chain_manager();
 
 	uint32_t update_screen_textures(uint32_t view, render_primitive *starting_prim, osd_window& window);
+	// Candidate only: call after update_screen_textures while primitive-list lock is held.
+	// No resource ownership or cross-thread native pointer is transferred here.
+	bgfx::TextureHandle native_export_source() const;
 	uint32_t process_screen_chains(uint32_t view, osd_window& window);
 
 	// Getters
