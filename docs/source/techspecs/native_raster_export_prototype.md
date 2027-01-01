@@ -102,3 +102,95 @@ image to the independent stock raster witness at source dimensions; check
 palette changes, padded uploads and exact pixel alpha, frame-page freshness,
 prescale refusal, and default unmodified behavior. This does not claim either
 game is already runtime-exportable.
+
+## Opt-in backend/IPC experiment
+
+This follow-up wires the previously unused producer into drawbgfx under a
+private launcher opt-in. Without all three validated environment values below
+there is no request or pipe operation. Single window and D3D11 only. The
+fork-local BGFX platform API places one callback/texture/first-last converter
+view range on the existing submit Frame. Frame::start clears it; normal frame
+swap synchronizes it to the render thread. The D3D11 backend executes after
+submitted views, before post-command texture destruction. It requires each
+converter view to have actually submitted its six-vertex nonindexed quad
+(one or two views); direct ARGB candidate has no converter view prerequisite
+(upload is in pre-commands). The candidate refuses later writes to its screen
+target. Renderer shutdown calls the registered callback with null to drop its
+device reference/slot and close pipe. No arbitrary native pointer access on
+the MAME API thread; no added BGFX pass or CPU readback/second upload.
+No claim of measured GPU time or actual native compilation yet.
+
+### Launcher contract (version 2 PUSH, distinct from R36 version 1 PULL)
+
+Use only a trusted parent that creates and connects a single private named
+pipe *itself*. No child name lookup. Parent uses a unique random pipe name
+and a restrictive same-owner DACL, CreateNamedPipeW with
+PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT |
+PIPE_REJECT_REMOTE_CLIENTS, max instances 1, in/out buffers at least 4096,
+inheritable server handle via SECURITY_ATTRIBUTES. Parent opens its exact
+client endpoint with GENERIC_READ (noninheritable), and calls ConnectNamedPipe;
+ERROR_PIPE_CONNECTED is success if client already connected. Set client's
+read mode PIPE_READMODE_MESSAGE. No inbound messages or command protocol.
+Duplex server access is needed for mode queries; child only writes.
+No arbitrary named pipe or process lookup by child.
+
+Use STARTUPINFOEX with PROC_THREAD_ATTRIBUTE_HANDLE_LIST containing the
+server handle and any explicitly required standard handles; bInheritHandles
+TRUE. Exact child env additions, decimal ASCII no signs/whitespace/leading
+zero:
+* MAME_NATIVE_RASTER_PIPE = inherited server HANDLE numeric value
+* MAME_NATIVE_RASTER_ADAPTER = expected same hardware adapter LUID packed
+  low32 | high32<<32
+* MAME_NATIVE_RASTER_GENERATION = initial unique nonzero epoch
+
+Start one normal window with -video bgfx -bgfx_backend d3d11
+-bgfx_screen_chains default and prescale 1, private ROM/config/state paths.
+Do not request no-window/session-0 operation as proof of interactive play;
+BGFX window creation may require an attended desktop. Parent closes its
+server duplicate immediately after launch, retains exact child process handle
+and only client reader. Child checks inherited flag/message-mode server and
+buffer size, clears inheritance, sets/verifies PIPE_NOWAIT|PIPE_READMODE_MESSAGE.
+If any check fails, disable rather than falling back to blocking I/O.
+No reader thread in MAME and no blocking pipe waits. Message-mode nonblocking
+write must deliver one entire packet; zero/partial/error => retire slot and close
+pipe, fail closed; parent detects EOF or missing frame deadline and uses stock
+fallback. This Windows pipe behavior and access rights still need actual native
+negative/positive validation.
+
+Packet = 8 little-endian uint64_t magic, version, kind, generation, sequence,
+timestamp, status, value, exactly 64 bytes. Magic 0x4c41435254495043, version
+**2** for this spontaneous push transport. Version 1 R36 fixture is unchanged;
+not wire-compatible because acknowledgments are pushed and include counters.
+Hello kind=1: generation current, sequence=adapter LUID, timestamp=width<<32|height,
+status=child PID, value=unnamed NT shared resource handle numeric value. Parent
+validates PID against owned child, adapter and dimensions, and duplicates using
+DuplicateHandle on exact CreateProcess handle (PROCESS_DUP_HANDLE), never
+OpenProcess or resource name lookup. Import D3D11SharedRaster in that epoch.
+Ack kind=3: generation current, sequence monotonic per epoch (gaps allowed),
+timestamp nonnegative monotonic host 100 ns ticks (not physical beam/source
+timestamp), status cumulative producer GPU copies, value cumulative producer
+busy drops. No raw audio or data in pipe. Consumer-side input-copy count is
+a separate measurement using existing renderer, not the producer Ack counter.
+Consumer AcquireSync(1,0), sample CRT, ReleaseSync(0). Producer AcquireSync(0,0),
+one native-sized GPU CopyResource, Flush, ReleaseSync(1), send Ack. Busy means
+drop that frame without overwriting; no Busy packet, next Ack includes drop
+count. Any failed copy, pipe write, invalid format, abandoned mutex, device
+failure closes producer instead of stalling. Parent must discard stale
+generation/reject duplicate or nonmonotonic metadata and observe lease
+lifetime. A geometry/device change resets slot, increments generation and
+sends new Hello; parent discards old imported slot and duplicates new handle.
+If parent cannot duplicate a superseded handle, fail closed and fallback.
+On producer exit/EOF discard slot; never wait on orphaned mutex. A blocked
+parent must not prevent normal emulator progress; use bounded read deadline.
+
+Native tests needed: (1) compile MAME and new BGFX API, (2) dedicated Windows
+parent creates restricted private message pipe as above, duplicates exact
+producer handle, checks version-2 packets and consumes keyed mutex via
+existing R35/R36 consumer, including stopped reader, invalid handle/adapter,
+epoch change and shutdown; verify default run emits no packets, (3) real Metal
+Slug and Pac-Man compare native converted pixels/geometry/alpha against a
+separate reference, no source rescale or extra input copy, and measure producer
+copy timing, (4) attended input/audio, readiness and physical presentation.
+No claim that the modified Windows executable has compiled or run; no native
+dispatch or CAP branch changes.

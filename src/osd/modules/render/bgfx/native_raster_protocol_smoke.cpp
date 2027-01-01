@@ -55,4 +55,9 @@ static_assert(!canonical_target(320,224,320,224,false,true,true,true));
 static_assert(!canonical_target(320,224,320,224,true,false,true,true));
 static_assert(!canonical_target(320,224,320,224,true,true,false,true));
 static_assert(!canonical_target(320,224,320,224,true,true,true,false));
+static_assert(parse_positive("1")==1 && parse_positive("18446744073709551615")==std::numeric_limits<word>::max());
+static_assert(!parse_positive("18446744073709551616") && !parse_positive("0") && !parse_positive("01") &&
+	!parse_positive("-1") && !parse_positive("1x") && !parse_positive("") && !parse_positive(nullptr));
+static_assert(next_generation(7)==8 && !next_generation(0) && !next_generation(std::numeric_limits<word>::max()));
+static_assert(push_version==2 && version==1);
 int main() {}

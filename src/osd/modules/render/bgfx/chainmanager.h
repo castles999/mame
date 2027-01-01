@@ -70,7 +70,7 @@ public:
 	bgfx::TextureHandle native_export_source() const;
 	// Optional diagnostic candidate, only valid within this API-frame's submission
 	// lifetime; renderer must enqueue an ordered render-thread command, not access native pointers here.
-	struct native_candidate { bgfx::TextureHandle texture=BGFX_INVALID_HANDLE; uint32_t after_view=0; };
+	struct native_candidate { bgfx::TextureHandle texture=BGFX_INVALID_HANDLE; uint32_t first_view=0,after_view=0; };
 	uint32_t process_screen_chains(uint32_t view, osd_window& window, native_candidate *candidate=nullptr);
 
 	// Getters

@@ -1663,6 +1663,8 @@ namespace bgfx { namespace d3d11
 
 		void shutdown()
 		{
+			if(m_nativeRasterCallback) m_nativeRasterCallback(nullptr,nullptr,nullptr);
+			m_nativeRasterCallback=nullptr;
 			preReset();
 
 			if (NULL != m_ags)
@@ -3606,6 +3608,7 @@ namespace bgfx { namespace d3d11
 		ShaderD3D11 m_shaders[BGFX_CONFIG_MAX_SHADERS];
 		ProgramD3D11 m_program[BGFX_CONFIG_MAX_PROGRAMS];
 		TextureD3D11 m_textures[BGFX_CONFIG_MAX_TEXTURES];
+		NativeRasterCallback m_nativeRasterCallback=nullptr;
 		VertexLayout m_vertexLayouts[BGFX_CONFIG_MAX_VERTEX_LAYOUTS];
 		FrameBufferD3D11 m_frameBuffers[BGFX_CONFIG_MAX_FRAME_BUFFERS];
 		void* m_uniforms[BGFX_CONFIG_MAX_UNIFORMS];
@@ -5672,6 +5675,7 @@ namespace bgfx { namespace d3d11
 
 			viewState.m_rect = _render->m_view[0].m_rect;
 			int32_t numItems = _render->m_numRenderItems;
+			uint8_t nativeRasterViewsSeen=0;
 
 			for (int32_t item = 0; item < numItems;)
 			{
@@ -6439,6 +6443,12 @@ namespace bgfx { namespace d3d11
 						}
 					}
 
+					// Converter/adjuster submits one nonindexed six-vertex quad.
+					if(_render->m_nativeRasterCallback && _render->m_nativeRasterView!=UINT16_MAX &&
+						view>=_render->m_nativeRasterFirstView && view<=_render->m_nativeRasterView &&
+						!isValid(draw.m_indexBuffer) && !isValid(draw.m_indirectBuffer) &&
+						numVertices==6 && numPrimsSubmitted==2 && numInstances==1)
+						nativeRasterViewsSeen|=uint8_t(1u<<(view-_render->m_nativeRasterFirstView));
 					statsNumPrimsSubmitted[primIndex] += numPrimsSubmitted;
 					statsNumPrimsRendered[primIndex]  += numPrimsRendered;
 					statsNumInstances[primIndex]      += numInstances;
@@ -6457,6 +6467,21 @@ namespace bgfx { namespace d3d11
 			}
 
 			submitBlit(bs, BGFX_CONFIG_MAX_VIEWS);
+			// Candidate caller guarantees no later writer to this texture in this
+			// frame. Execute before post-command resource destruction.
+			const bool nativeRasterReady=_render->m_nativeRasterView==UINT16_MAX ||
+				nativeRasterViewsSeen==uint8_t((1u<<(_render->m_nativeRasterView-_render->m_nativeRasterFirstView+1))-1);
+			if (_render->m_nativeRasterCallback && nativeRasterReady &&
+				_render->m_nativeRasterTexture.idx<BGFX_CONFIG_MAX_TEXTURES)
+			{
+				auto callback=_render->m_nativeRasterCallback;
+				if(!m_nativeRasterCallback || m_nativeRasterCallback==callback)
+				{
+					m_nativeRasterCallback=callback;
+					auto *resource=m_textures[_render->m_nativeRasterTexture.idx].m_ptr;
+					if(resource) callback(m_device,m_deviceCtx,resource);
+				}
+			}
 
 			if (0 < _render->m_numRenderItems)
 			{

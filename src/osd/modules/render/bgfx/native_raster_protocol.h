@@ -9,8 +9,22 @@
 namespace native_raster_export {
 using word = std::uint64_t;
 enum class kind : word { hello=1, publish=2, ack=3, busy=4, stop=5, hold_exit=6 };
-constexpr word magic=0x4c41435254495043ull, version=1;
+constexpr word magic=0x4c41435254495043ull, version=1, push_version=2;
 // R36 compatible 8 little-endian uint64 fields. No pointers in wire layout.
+// Decimal ASCII only; no signs, whitespace, zero, leading zero or overflow.
+constexpr word parse_positive(char const *s)
+{
+	if(!s || *s<'1' || *s>'9') return 0;
+	word n=0;
+	for(;*s;++s) {
+		if(*s<'0'||*s>'9') return 0;
+		const word digit=word(*s-'0');
+		if(n>(std::numeric_limits<word>::max()-digit)/10) return 0;
+		n=n*10+digit;
+	}
+	return n;
+}
+constexpr word next_generation(word n) { return n && n!=std::numeric_limits<word>::max()?n+1:0; }
 struct packet { word magic,version,kind,generation,sequence,timestamp,status,value; };
 static_assert(sizeof(packet)==64);
 constexpr packet make(kind k,word generation,word sequence=0,word stamp=0,word status=0,word value=0)

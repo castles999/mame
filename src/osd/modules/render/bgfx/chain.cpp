@@ -162,7 +162,7 @@ void bgfx_chain::process(chain_manager::screen_prim &prim, int view, int screen,
 					if(target && native_raster_export::canonical_target(uint32_t(prim.m_tex_width),uint32_t(prim.m_tex_height),
 						target->width(),target->height(),target->format()==bgfx::TextureFormat::BGRA8,
 						target->style()==TARGET_STYLE_GUEST,target->scale()==1,bgfx::isValid(target->texture())))
-						*candidate={target->texture(),uint32_t(current_view)};
+						*candidate={target->texture(),uint32_t(current_view)-mandatory+1,uint32_t(current_view)};
 				}
 			}
 			current_view++;
